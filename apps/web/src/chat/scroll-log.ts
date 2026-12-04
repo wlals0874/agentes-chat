@@ -39,12 +39,16 @@ export function scrollLogOn(): boolean {
   try {
     const asked = new URLSearchParams(window.location.search).get("scrolllog");
     if (asked === "1") localStorage.setItem(STORE, "1");
-    if (asked === "0") localStorage.removeItem(STORE);
-    return localStorage.getItem(STORE) === "1";
+    if (asked === "0") localStorage.setItem(STORE, "0");
+    const kept = localStorage.getItem(STORE);
+    // The desktop app has no address bar and a shortcut the system may take first: there it is on until switched off.
+    return kept === "1" || (kept !== "0" && inDesktopApp());
   } catch {
     return false;
   }
 }
+
+const inDesktopApp = () => "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
 /** The shortcut that switches the recorder on or off, in any window of the app; the page reloads. */
 export function listenForScrollLogToggle(): () => void {
@@ -52,8 +56,7 @@ export function listenForScrollLogToggle(): () => void {
     if (e.code !== "KeyL" || !e.ctrlKey || !e.altKey || !e.metaKey) return;
     e.preventDefault();
     try {
-      if (localStorage.getItem(STORE) === "1") localStorage.removeItem(STORE);
-      else localStorage.setItem(STORE, "1");
+      localStorage.setItem(STORE, scrollLogOn() ? "0" : "1");
     } catch {
       return;
     }
@@ -106,7 +109,7 @@ function lineOf(e: Entry) {
 function report(): string {
   const env = [
     `ua ${navigator.userAgent}`,
-    `tauri ${"__TAURI_INTERNALS__" in window || "__TAURI__" in window}`,
+    `tauri ${inDesktopApp()}`,
     `anchor ${typeof CSS !== "undefined" && CSS.supports?.("overflow-anchor", "auto")}`,
     `dpr ${window.devicePixelRatio} window ${window.innerWidth}x${window.innerHeight}`,
   ];
