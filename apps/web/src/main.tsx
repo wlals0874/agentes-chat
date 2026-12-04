@@ -21,6 +21,7 @@ import { createQueryClient } from "./app/query-client";
 import { backToSignIn } from "./app/unauthorized";
 import { createBetterAuthClient } from "./auth/better-auth";
 import { copyPillAddresses } from "./chat/link-pill-copy";
+import { releaseSelectionOnPress } from "./chat/selection-release";
 import { ErrorScreen } from "./components/ErrorScreen";
 import { onUnknownHost, showUnknownHost } from "./components/UnknownHost";
 import { overlayEntries } from "./hooks/useBackCloses";
@@ -133,6 +134,8 @@ watchSight();
 trackInput();
 // Every `title` and icon-only control says its words in the product's tooltip, not the browser's.
 installTitleTips();
+// A selection dragged over the conversation is let go by a click elsewhere or Escape, also in WebKit.
+releaseSelectionOnPress();
 const toasts = createToastStore();
 // The app's sounds (ADR 0070): a click or a key switches audio on; the person's choice is in Sua conta.
 installSounds();
