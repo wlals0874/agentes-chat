@@ -275,6 +275,7 @@ import {
   sameSlots,
   waitingLast,
 } from "@/chat/run-slots";
+import { attachScrollLog, listenForScrollLogToggle, scrollLogOn, scrollNote, scrollWhy } from "@/chat/scroll-log";
 import { dividerIsFar, earlierKey, firstNewKey, landedKey, pillParts, unseenOf } from "@/chat/unseen";
 import { ActionCard } from "@/components/ActionCard";
 import { AskAdminButton } from "@/components/AdminAsk";
@@ -1502,7 +1503,7 @@ function ChannelView({
       .catch(() => undefined)
       .finally(() => setNewerLoading(false));
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when older rows were prepended
+  // Runs when older rows were prepended.
   useLayoutEffect(() => {
     const el = scroller.current;
     const a = anchor.current;
@@ -1511,7 +1512,11 @@ function ChannelView({
     // Scroll anchoring already moved a list that isn't at its very top (Chromium, measured: also when only read here).
     if (anchorsScroll() && el.scrollTop > 0) return;
     // By what came above, not back to where the list was: the person may have scrolled on since the page was asked for.
-    if (a.row.isConnected) listMover(el).by(topInList(el, a.row) - a.top);
+    if (a.row.isConnected) {
+      scrollNote("page", `older page landed, ${older.length} older rows`);
+      scrollWhy("older page: keep place");
+      listMover(el).by(topInList(el, a.row) - a.top);
+    }
   }, [older]);
 
   // Every thread with replies is one line under its root; its replies live in the panel.
@@ -1701,6 +1706,7 @@ function ChannelView({
   const trimNow = useRef(() => {});
   trimNow.current = () => {
     if (thread || gap || olderState === "loading" || !stick.current) return;
+    scrollNote("trim", `older ${older.length}`);
     if (older.length > 0) {
       setOlder([]);
       setOlderState("idle");
@@ -1850,6 +1856,7 @@ function ChannelView({
         stick.current = false;
         setHold(true);
         clearUnseen();
+        scrollWhy("follow: hold a long answer at its start");
         if (smooth && !reducedMotionRef.current && typeof el.scrollTo === "function") {
           autoScrollUntil.current = Date.now() + 600;
           el.scrollTo({ top: land.top, behavior: "smooth" });
@@ -1857,6 +1864,7 @@ function ChannelView({
         return;
       }
     }
+    scrollWhy(smooth ? "follow: glide to end" : "follow: to end");
     if (smooth && !reducedMotionRef.current && typeof el.scrollTo === "function") {
       autoScrollUntil.current = Date.now() + 600;
       glideEnd.current = el.scrollHeight - el.clientHeight;
@@ -1913,7 +1921,10 @@ function ChannelView({
         if (before !== undefined && before !== after)
           resized.push({ top: target.getBoundingClientRect().top - listTop, before, after });
       }
+      if (resized.length > 0)
+        scrollNote("rows", resized.map((r) => `@${Math.round(r.top)} ${r.before}->${r.after}`).join(" "));
       if (stick.current || Date.now() < autoScrollUntil.current) return;
+      scrollWhy("rows above resized: keep place");
       move.by(anchorShift(resized, el.scrollTop));
     };
     // What stands above the list folding away (the day's greeting, a bar) moves its top edge up: read further up, the
@@ -1937,7 +1948,9 @@ function ChannelView({
       // was on screen whole, so it never jumps back to its start because it no longer fits (a narrow column, a code
       // session's, makes that common). An answer still growing past the list is held at its start as before.
       if (stick.current && heightDelta > 0 && Math.abs(topDelta) < 1) markRead();
+      if (topDelta !== 0 || heightDelta !== 0) scrollNote("edge", `top ${topDelta} height ${-heightDelta}`);
       if (stick.current || Date.now() < autoScrollUntil.current) return;
+      scrollWhy("list edge/height changed: keep place");
       if (topDelta < 0) move.by(topDelta);
       else if (heightDelta !== 0 && Math.abs(topDelta) < 1) move.by(heightDelta);
       else return;
@@ -1964,7 +1977,18 @@ function ChannelView({
       mo?.disconnect();
     };
   }, [isMember]);
+  // The scroll recorder (`chat/scroll-log.ts`): off unless switched on, to find what moves the list by itself.
+  useEffect(() => listenForScrollLogToggle(), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list only exists for members; re-attach when it appears
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !scrollLogOn()) return;
+    return attachScrollLog(el);
+  }, [isMember, channel.id]);
   const lastKey = timeline.at(-1)?.key;
+  useEffect(() => {
+    scrollNote("rows-in", `${timeline.length} items, last ${lastKey ?? "-"}, loaded ${serverRead ? "yes" : "no"}`);
+  }, [timeline.length, lastKey, serverRead]);
   const previousLastKey = useRef(lastKey);
   /** The person asked for the end (the round button, "Fim da resposta", a correction sent). */
   const toBottom = (smooth = false) => {
@@ -1978,6 +2002,7 @@ function ChannelView({
     setFar(false);
     const el = scroller.current;
     if (el) {
+      scrollWhy("toBottom (asked)");
       if (smooth && !reducedMotion && typeof el.scrollTo === "function") {
         autoScrollUntil.current = Date.now() + 600;
         glideEnd.current = el.scrollHeight - el.clientHeight;
@@ -3102,6 +3127,7 @@ function ChannelView({
                                 e.currentTarget.scrollTop < previousTop &&
                                 Date.now() >= autoScrollUntil.current
                               ) {
+                                scrollNote("repin", "pinned list moved up by layout");
                                 followRef.current();
                                 return;
                               }
