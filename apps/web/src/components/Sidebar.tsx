@@ -1,5 +1,6 @@
 import type {
   Agent,
+  AgentGroup,
   ApiClient,
   Availability,
   Channel,
@@ -37,6 +38,7 @@ import {
   useTasksUnread,
   useUnreadThreads,
 } from "@agenteschat/client";
+import { groupOf } from "@agenteschat/client/lib/agent-groups";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { WORK_TICK_MS, workLine } from "@agenteschat/client/lib/agent-work";
 import {
@@ -156,6 +158,7 @@ import { offersNewWorkspace, type WorkspaceGroup } from "@/lib/workspaces";
 import type { SettingsSection } from "@/pages/settings-sections";
 import { useStreams } from "@/realtime/context";
 import { AgentAvatar } from "./AgentAvatar";
+import { DeleteGroupDialog, type GroupDialogFor, GroupMenu, GroupNameDialog, useMoveAgent } from "./AgentGroups";
 import { AgentWorkLine } from "./AgentWorkLine";
 import { AgoraButton } from "./Agora";
 import { ArchivedChannelsDialog } from "./ArchivedChannelsDialog";
@@ -255,6 +258,12 @@ export function Sidebar() {
   const archivedChannels = useArchivedChannels(orgId).data ?? [];
   const [showArchived, setShowArchived] = useState(false);
   const [customizing, setCustomizing] = useState(false);
+  const [groupDialog, setGroupDialog] = useState<GroupDialogFor | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState<AgentGroup | null>(null);
+  const arrangesGroups = can(org, "manage_agents") && !org.deletion;
+  const sectors = useAgentGroups(orgId).data;
+  const moveToGroup = useMoveAgent(sectors ?? []);
+  const sectorOf = new Map((sectors ?? []).flatMap((g) => g.agentIds.map((id) => [id, g.id] as const)));
   const navigate = useNavigate();
   useEffect(() => {
     const open = () => setCreatingChannel(true);
@@ -449,6 +458,37 @@ export function Sidebar() {
     pinned: personal ? pins.channels : [],
     onPrefetch: prefetch,
   });
+  const agentGroupEntries = (a: Agent): MenuEntry[] => {
+    if (!arrangesGroups || isRightHand(a)) return [];
+    const groups = sectors ?? [];
+    const current = groupOf(groups, a.id);
+    const items: MenuEntry[] = [{ kind: "separator" }, { kind: "header", label: t("agentGroups.group") }];
+    if (current) {
+      items.push({
+        kind: "item",
+        id: "group-none",
+        label: t("agentGroups.none"),
+        run: () => moveToGroup(a.id, null),
+      });
+    }
+    for (const g of groups) {
+      if (g.id === current?.id) continue;
+      items.push({
+        kind: "item",
+        id: `group-${g.id}`,
+        label: g.name,
+        run: () => moveToGroup(a.id, g.id),
+      });
+    }
+    items.push({
+      kind: "item",
+      id: "group-new",
+      label: t("agentGroups.newFromAgent"),
+      icon: "plus",
+      run: () => setGroupDialog({ mode: "create", agentIds: [a.id] }),
+    });
+    return items;
+  };
   const agentRow = (a: Agent, opts: { move?: HTMLAttributes<HTMLAnchorElement> } = {}) => {
     const dm = dmOf.get(a.id);
     const unread = dm?.unread ?? 0;
@@ -472,6 +512,7 @@ export function Sidebar() {
           onPrefetch={() => dm && prefetch(dm.channelId)}
           onOpen={() => markOpen(dm?.channelId ?? a.id)}
           drag={opts.move}
+          extra={agentGroupEntries(a)}
         />
       </ErrorBoundary>
     );
@@ -579,6 +620,9 @@ export function Sidebar() {
     ...newChannelItem,
     { kind: "separator" },
     ...createAgentItem,
+    ...(personal && arrangesGroups
+      ? [item("new-agent-group", t("agentGroups.newGroup"), "plus", () => setGroupDialog({ mode: "create" }))]
+      : []),
     ...(invites ? [item("invite", t("sidebarDms.invite"), "personAdd", () => invite?.open())] : []),
     item("team", t("shell.team"), "agent", () => void navigate({ to: "/org/$orgId/team", params: { orgId } })),
     ...(personal ? [{ kind: "separator" as const }, sectionOrder.restore] : []),
@@ -600,6 +644,10 @@ export function Sidebar() {
     const { top, rest } = splitPinned(shownAgents, pins.agents, (a) => a.id);
     return { top, rest: sortAgents(rest, view.agentSort, me.user.id, busy) };
   })();
+  const personalSectorParts = (sectors ?? [])
+    .map((group, index) => ({ group, index, agents: ownAgents.rest.filter((a) => sectorOf.get(a.id) === group.id) }))
+    .filter((p) => p.agents.length > 0);
+  const personalLooseAgents = ownAgents.rest.filter((a) => !sectorOf.has(a.id));
   const personalBlocks: Record<SectionKey, ReactNode> = {
     tools: listed.length > 0 && (
       <div className="sidebar__group sidebar__tools">
@@ -621,7 +669,34 @@ export function Sidebar() {
         {dir.loading && team.length === 0 && <SidebarSkeleton count={2} avatar label={t("common.loadingList")} />}
         {ownAgents.top.map((a) => agentRow(a))}
         {ownAgents.top.length > 0 && ownAgents.rest.length > 0 && <hr className="sidebar__pins-end" />}
-        {ownAgents.rest.map((a) => agentRow(a))}
+        {personalLooseAgents.map((a) => agentRow(a))}
+        {personalSectorParts.map(({ group, index, agents: groupAgents }) => {
+          const groupUnread = groupAgents.reduce((n, a) => n + (dmOf.get(a.id)?.unread ?? 0), 0);
+          return (
+            <SidebarSection
+              key={group.id}
+              id={`sector:${group.id}`}
+              label={group.name}
+              sections={sections}
+              className="sidebar__section--part"
+              summary={groupUnread > 0 && <UnreadCount count={groupUnread} />}
+              action={
+                arrangesGroups ? (
+                  <GroupMenu
+                    group={group}
+                    index={index}
+                    count={sectors?.length ?? 0}
+                    className="sidebar__section-add"
+                    onRename={() => setGroupDialog({ mode: "rename", group })}
+                    onDelete={() => setDeletingGroup(group)}
+                  />
+                ) : undefined
+              }
+            >
+              {groupAgents.map((a) => agentRow(a))}
+            </SidebarSection>
+          );
+        })}
         {createAgentItem.length > 0 &&
           (rail ? <CreateAgentTile onOpen={newAgent} /> : <NewAgentRow onOpen={newAgent} />)}
       </div>
@@ -679,11 +754,9 @@ export function Sidebar() {
     first: rightHand?.id,
     locale: i18n.language,
   });
-  const sectors = useAgentGroups(orgId).data;
   const agentRows = agentsApart
     ? dmList(agentListed, dms.data ?? [], { show: view.dms ?? "all", first: rightHand?.id, locale: i18n.language })
     : [];
-  const sectorOf = new Map((sectors ?? []).flatMap((g) => g.agentIds.map((id) => [id, g.id] as const)));
   const sectorParts = (sectors ?? [])
     .map((group) => ({ group, rows: agentRows.filter((l) => sectorOf.get(l.id) === group.id) }))
     .filter((p) => p.rows.length > 0);
@@ -954,6 +1027,8 @@ export function Sidebar() {
       <ArchivedChannelsDialog open={showArchived} onClose={() => setShowArchived(false)} />
       <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} />
       <SidebarSetupDialog open={customizing} onClose={() => setCustomizing(false)} />
+      {groupDialog && <GroupNameDialog purpose={groupDialog} onClose={() => setGroupDialog(null)} />}
+      {deletingGroup && <DeleteGroupDialog group={deletingGroup} onClose={() => setDeletingGroup(null)} />}
 
       {/* Beta: the way to the feedback form, a row of its own at the bottom, where this server takes it. Not beside
           the person's name, which it would leave no room for; the rail has no room for a row's words. */}
@@ -1854,6 +1929,7 @@ function AgentRow({
   onPrefetch,
   onOpen,
   drag,
+  extra,
 }: {
   agent: Agent;
   /** Its marks while it lands in the sidebar (`arrivalProps`). */
@@ -1867,6 +1943,7 @@ function AgentRow({
   onPrefetch: () => void;
   onOpen: () => void;
   drag?: HTMLAttributes<HTMLAnchorElement>;
+  extra?: MenuEntry[];
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -1895,7 +1972,7 @@ function AgentRow({
       : workLine(t, i18n.language, work, { agentName: (id) => dir.agentById.get(id)?.name, channelName }, clock);
   const navigate = useNavigate();
   const agentEntries = useAgentMenu();
-  const rowMenu = entityMenu(() => agentEntries(a));
+  const rowMenu = entityMenu(() => agentEntries(a, extra));
   // Its owner and who manages it (ADR 0085 addendum of 2026-11-17): its settings on hover, like a channel's.
   const edits = managesAgent(a) || ownsAgentAs(a, me.user.id, dir.rolesOf(me.user.id));
   // Working: its face wears its aura (what it is on is in the row's title), so the row never changes height; the aura
