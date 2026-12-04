@@ -3089,6 +3089,22 @@ function ChannelView({
                                 letGo();
                                 return;
                               }
+                              // Pinned, and layout alone moved the list up: the composer shrank and grew back between
+                              // two frames (a Korean syllable starting on a new line in the Mac app's web view). The
+                              // shrink clamped scrollTop lower, the growth gave the room back, and the list's own size
+                              // ended where it was, so no resize ever reports it: the newest line stays hidden behind
+                              // the composer. Back to the end.
+                              if (
+                                stick.current &&
+                                !gap &&
+                                !byPerson &&
+                                previousTop !== null &&
+                                e.currentTarget.scrollTop < previousTop &&
+                                Date.now() >= autoScrollUntil.current
+                              ) {
+                                followRef.current();
+                                return;
+                              }
                               // Away from the latest page, its end is not the conversation's: newer pages, never pinned.
                               if (gap) {
                                 const below = e.currentTarget.scrollHeight - e.currentTarget.scrollTop;
