@@ -1920,12 +1920,28 @@ function ChannelView({
     // words on screen stay where they are. Only up: what appears above it as the conversation opens is where the
     // opening lands it. Pinned to the end, `pin` keeps the newest message in place.
     // In the page's own terms: the window moving (Safari pushing the page up for the keyboard) folds nothing.
+    // When the composer below grows or shrinks (attachments, multiline text, reply bar), the list's height changes
+    // without its top edge moving: read further up, shift by the height change so the words at the bottom stay just
+    // above the composer. Pinned to the end, `pin` already follows it (and keeps a landing reply's start in view).
     const edge = () => el.getBoundingClientRect().top + window.scrollY;
     let top = edge();
+    let height = el.clientHeight;
     const keep = () => {
       const now = edge();
-      if (now < top && !stick.current && Date.now() >= autoScrollUntil.current) move.by(now - top);
+      const nowHeight = el.clientHeight;
+      const topDelta = now - top;
+      const heightDelta = height - nowHeight;
       top = now;
+      height = nowHeight;
+      // Pinned to the end and the list grew shorter from below (the composer taking more lines): the newest answer
+      // was on screen whole, so it never jumps back to its start because it no longer fits (a narrow column, a code
+      // session's, makes that common). An answer still growing past the list is held at its start as before.
+      if (stick.current && heightDelta > 0 && Math.abs(topDelta) < 1) markRead();
+      if (stick.current || Date.now() < autoScrollUntil.current) return;
+      if (topDelta < 0) move.by(topDelta);
+      else if (heightDelta !== 0 && Math.abs(topDelta) < 1) move.by(heightDelta);
+      else return;
+      lastScrollTop.current = el.scrollTop;
     };
     const ro = new ResizeObserver((entries) => {
       keep();
@@ -3071,6 +3087,22 @@ function ChannelView({
                               if (byPerson && readTop <= ahead) loadOlder();
                               if (upByPerson && previousTop !== null && e.currentTarget.scrollTop < previousTop) {
                                 letGo();
+                                return;
+                              }
+                              // Pinned, and layout alone moved the list up: the composer shrank and grew back between
+                              // two frames (a Korean syllable starting on a new line in the Mac app's web view). The
+                              // shrink clamped scrollTop lower, the growth gave the room back, and the list's own size
+                              // ended where it was, so no resize ever reports it: the newest line stays hidden behind
+                              // the composer. Back to the end.
+                              if (
+                                stick.current &&
+                                !gap &&
+                                !byPerson &&
+                                previousTop !== null &&
+                                e.currentTarget.scrollTop < previousTop &&
+                                Date.now() >= autoScrollUntil.current
+                              ) {
+                                followRef.current();
                                 return;
                               }
                               // Away from the latest page, its end is not the conversation's: newer pages, never pinned.

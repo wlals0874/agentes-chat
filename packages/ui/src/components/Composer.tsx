@@ -13,7 +13,7 @@ import {
 } from "react";
 import { channelQuery, insertChannelRef } from "../channel-refs";
 import { cx } from "../cx";
-import { composes, onScreenKeyboard } from "../device";
+import { composes, onScreenKeyboard, stripMacFunctionKeys } from "../device";
 import { searchEmoji } from "../emoji-data";
 import { EDGE_ROOM, placeOverSelection } from "../floating";
 import {
@@ -33,7 +33,7 @@ import { dragsFiles, pastedFiles, transferFiles } from "../transfer";
 import { typeInto } from "../type-into";
 import { Button } from "./Button";
 import { type EmojiPickerLabels, EmojiPickerPopover, type PickerTab } from "./EmojiPicker";
-import { useAutoGrow, useLocked, useStillDefaultText } from "./Field";
+import { textHeight, useAutoGrow, useLocked, useStillDefaultText } from "./Field";
 import { modKey } from "./Kbd";
 import { Menu, MenuItem } from "./Menu";
 import { PixelStop } from "./PixelMarks";
@@ -558,20 +558,12 @@ function useOneLinePlaceholder(ref: RefObject<HTMLTextAreaElement | null>, place
 }
 
 /**
- * Whether the box's text stays on one line (`oneLine`, its border-box height) at `width` px: the box itself is laid out
- * at that width and put back. A canvas can't stand in for it: it knows neither the app's font-size-adjust nor its font
+ * Whether the box's text stays on one line (`oneLine`, its border-box height) at `width` px: a hidden copy of the box is
+ * laid out at that width (`textHeight`), the box itself never, so the page around it doesn't move. A canvas can't stand in for it: it knows neither the app's font-size-adjust nor its font
  * features, so it measured the words narrower than the box draws them.
  */
 function oneLineAt(el: HTMLTextAreaElement, width: number, oneLine: number): boolean {
-  const { width: w, height: h, boxSizing: b } = el.style;
-  el.style.boxSizing = "border-box";
-  el.style.width = `${width}px`;
-  el.style.height = "auto";
-  const fits = el.scrollHeight + el.offsetHeight - el.clientHeight <= oneLine;
-  el.style.boxSizing = b;
-  el.style.width = w;
-  el.style.height = h;
-  return fits;
+  return textHeight(el, width) <= oneLine;
 }
 
 /**
@@ -679,8 +671,13 @@ export function Composer({
   const bar = useRef<HTMLDivElement>(null);
   // The text selected in the box, while the box (or the formatting bar over it) has the focus.
   const [selected, setSelected] = useState<[number, number] | null>(null);
+  // A Korean syllable being typed: macOS's WebKit selects the open syllable each time it replaces it (on the second
+  // jamo, "ㄴ" to "네"), which reads as text the person picked and would open the formatting bar on every syllable.
+  const composing = useRef(false);
   const notePicked = (start: number, end: number) =>
-    setSelected((was) => (start === end ? null : was?.[0] === start && was[1] === end ? was : [start, end]));
+    setSelected((was) =>
+      start === end || composing.current ? null : was?.[0] === start && was[1] === end ? was : [start, end],
+    );
   const listId = useId();
   useImperativeHandle(textareaRef, () => ref.current as HTMLTextAreaElement, []);
   useStillDefaultText(ref);
@@ -1126,10 +1123,37 @@ export function Composer({
       value={value}
       disabled={disabled}
       onChange={(e) => {
-        if (dismissed === -1 && !e.target.value.startsWith("/")) setDismissed(null);
-        onChange(e.target.value);
-        track(e.target.value, e.target.selectionStart ?? e.target.value.length);
-        notePicked(e.target.selectionStart ?? 0, e.target.selectionEnd ?? 0);
+        const raw = e.target.value;
+        // Never rewrite the field mid-composition: it would break the Korean IME's syllable. The next change strips it.
+        const next = (e.nativeEvent as InputEvent).isComposing ? raw : stripMacFunctionKeys(raw);
+        let caret = e.target.selectionStart ?? next.length;
+        if (next !== raw) {
+          const removedBefore = raw.slice(0, caret).length - stripMacFunctionKeys(raw.slice(0, caret)).length;
+          caret = Math.max(0, caret - removedBefore);
+          e.target.value = next;
+          e.target.setSelectionRange(caret, caret);
+        }
+        if (dismissed === -1 && !next.startsWith("/")) setDismissed(null);
+        onChange(next);
+        track(next, caret);
+        notePicked(caret, e.target.selectionEnd ?? caret);
+      }}
+      // An arrow key pressed while a Korean syllable is open: macOS's WebKit commits the key's own character
+      // (U+F700–U+F747) with it, inside the composition, where the change above leaves it. Strip it once it ends.
+      onCompositionStart={() => {
+        composing.current = true;
+      }}
+      onCompositionEnd={(e) => {
+        composing.current = false;
+        const field = e.currentTarget;
+        const raw = field.value;
+        const next = stripMacFunctionKeys(raw);
+        if (next === raw) return;
+        const caret = stripMacFunctionKeys(raw.slice(0, field.selectionStart ?? raw.length)).length;
+        field.value = next;
+        field.setSelectionRange(caret, caret);
+        onChange(next);
+        track(next, caret);
       }}
       onSelect={(e) => {
         track(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);

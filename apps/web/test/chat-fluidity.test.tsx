@@ -221,6 +221,25 @@ describe("following the bottom", () => {
     }
   });
 
+  test("pinned, a scroll up that layout alone made (the composer shrinking and growing back in one frame) goes back to the end", async () => {
+    await open();
+    const log = screen().getByRole("region", { name: "Mensagens" });
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 500 });
+    await act(() => new Promise((r) => setTimeout(r, 1600)));
+    log.scrollTop = 1500;
+    await act(async () => fireEvent.scroll(log));
+    // The engine clamped it one line lower and nothing resized: the end again, no gesture needed.
+    log.scrollTop = 1485;
+    await act(async () => fireEvent.scroll(log));
+    expect(log.scrollTop).toBe(2000);
+    // The person scrolling up still lets go.
+    fireEvent.wheel(log, { deltaY: -120 });
+    log.scrollTop = 1400;
+    await act(async () => fireEvent.scroll(log));
+    expect(log.scrollTop).toBe(1400);
+  });
+
   test("the page itself moving (Safari pushing it up for the keyboard) folds nothing: the words read stay", async () => {
     const native = globalThis.ResizeObserver;
     const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");

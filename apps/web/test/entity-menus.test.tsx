@@ -145,7 +145,7 @@ const withDms = () => {
 };
 
 describe("an agent", () => {
-  test("Shift+F10 on its row: talk, profile, favorite, copy @, edit (owner or admin), link, id", async () => {
+  test("Shift+F10 on its row: talk, profile, favorite, copy @, its group (owner or admin), edit, link, id", async () => {
     await go(undefined, withDms());
     const row = within(nav()).getByRole("link", { name: /^Ada/ });
     row.focus();
@@ -156,6 +156,7 @@ describe("an agent", () => {
       "Ver perfil",
       "Adicionar aos favoritos",
       "Copiar @ada",
+      "Novo setor…",
       "Editar agente",
       "Copiar link",
       "Copiar ID",
