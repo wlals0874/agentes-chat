@@ -644,6 +644,14 @@ describe("a consulted agent's words its asker passes on (relayedAnswers)", () =>
     expect(relayOf([row("a", "atlas", "other-run"), row("t", "theo", "r")]).relayed).toEqual([]);
   });
 
+  test("a handed work's report copied home is its own answer to the person: its own row, no pair row in its place", () => {
+    const report = row("a", "atlas", "atlas-run", "Done: staging runs the fix.", {
+      handedReport: { fromMessageId: "x" },
+    });
+    expect(relayOf([row("p", "ana", null), report])).toEqual({ relayed: [], relays: [], standIns: [] });
+    expect(relayOf([row("p", "ana", null), report, row("t", "theo", "theo-run-2")]).relays).toEqual([]);
+  });
+
   test("two in a row before the same message: both fold, it quotes the later one", () => {
     expect(relayOf([row("a1", "atlas", "atlas-run"), row("a2", "atlas", "atlas-run"), row("t", "theo", "r")])).toEqual({
       relayed: ["a1", "a2"],
