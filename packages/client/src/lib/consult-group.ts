@@ -706,8 +706,22 @@ export interface RelayedAnswer<T extends RelayRow = RelayRow> {
   consultation: RunConsultation;
 }
 
-/** What a consulted run posts for the person rather than for the agent that asked: a request, a file, a card. */
-const FOR_PEOPLE = ["approvalId", "question", "secretRequest", "notice", "files", "artifacts", "media", "actionCard"];
+/**
+ * What a consulted run posts for the person rather than for the agent that asked: a request, a file, a card, and the
+ * report of work handed to it, copied where the person asked (`handedReport`, `endWork`): that one is its own answer
+ * to them, and the agent that handed it isn't woken to pass it on.
+ */
+const FOR_PEOPLE = [
+  "approvalId",
+  "question",
+  "secretRequest",
+  "notice",
+  "files",
+  "artifacts",
+  "media",
+  "actionCard",
+  "handedReport",
+];
 
 /** Words only, nothing the person acts on or opens: they can go into the asker's quote. */
 const relayable = (row: RelayRow) =>

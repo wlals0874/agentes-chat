@@ -625,6 +625,22 @@ describe("ask_agent", () => {
     // Nothing else: every other message is the consulted run's.
     expect(list.slice(1).every((m) => m.agentRunId === row.targetRunId)).toBe(true);
     expect(list.some((m) => m.body.startsWith("Another question"))).toBe(false);
+    // A handed work's report: its original in the DM and its copy home (`endWork`) are drawn once, the original.
+    const report = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm,
+      author: { type: "agent", agentId: infra.id, runId: row.targetRunId, hop: 1 },
+      body: "Deployed: staging runs the fix.",
+    });
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: infra.id, runId: row.targetRunId, hop: 1 },
+      body: "Deployed: staging runs the fix.",
+      meta: { handedReport: { fromMessageId: report.id } },
+    });
+    const reported = (await opened())?.messages ?? [];
+    expect(reported.filter((m) => m.body === "Deployed: staging runs the fix.").map((m) => m.id)).toEqual([report.id]);
     // Opened only from the conversation that asked it.
     expect(await consultationConversation(f.db, f.org.id, dm, row.id)).toBeNull();
 
@@ -670,6 +686,10 @@ describe("ask_agent", () => {
     expect(shared[0]?.body).toBe("How is staging deployed?");
     expect(shared.some((m) => m.body === "Checking the deploy logs first.")).toBe(false);
     expect(shared.some((m) => m.channelId === f.general.id && typeof m.meta.approvalId === "string")).toBe(true);
+    // Its words in the DM left: the report's copy here is how this panel still shows it, once.
+    expect(shared.filter((m) => m.body === "Deployed: staging runs the fix.").map((m) => m.channelId)).toEqual([
+      f.general.id,
+    ]);
 
     // An asker that ended before the answer hears it as a notice where it was woken: opened from there too.
     const shop = await createChannel(f.db, f.owner.id, f.org.id, { name: "shop" });

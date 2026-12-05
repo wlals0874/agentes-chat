@@ -2463,7 +2463,13 @@ export async function consultationConversation(
             scope,
             or(
               ownRun ? and(eq(messages.channelId, row.dmId), eq(messages.agentRunId, ownRun)) : undefined,
-              and(eq(messages.channelId, channelId), eq(messages.agentRunId, target)),
+              and(
+                eq(messages.channelId, channelId),
+                eq(messages.agentRunId, target),
+                // A handed work's report copied here (`endWork`, `meta.handedReport`): its original in the DM is
+                // already in the list, so the copy would draw the same words twice.
+                ownRun ? sql`not (${messages.meta} ? 'handedReport')` : undefined,
+              ),
             ),
           ),
         )
